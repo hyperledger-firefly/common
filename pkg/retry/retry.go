@@ -1,4 +1,4 @@
-// Copyright © 2023 Kaleido, Inc.
+// Copyright © 2026 Kaleido, Inc.
 //
 // SPDX-License-Identifier: Apache-2.0
 //
@@ -65,28 +65,22 @@ func (r *Retry) Do(ctx context.Context, logDescription string, f func(attempt in
 			return err
 		}
 
-		// Check the context isn't canceled
+		// Deterministic exit if the context is cancelled
 		select {
 		case <-ctx.Done():
 			return i18n.NewError(ctx, i18n.MsgContextCanceled)
 		default:
 		}
 
-		// Limit the delay based on the context deadline and maximum delay
-		deadline, dok := ctx.Deadline()
-		now := time.Now()
+		// Wait for the delay, returning as soon as the context is canceled or its deadline passes
 		if delay > r.MaximumDelay {
 			delay = r.MaximumDelay
 		}
-		if dok {
-			timeleft := deadline.Sub(now)
-			if timeleft < delay {
-				delay = timeleft
-			}
+		select {
+		case <-ctx.Done():
+			return i18n.NewError(ctx, i18n.MsgContextCanceled)
+		case <-time.After(delay):
 		}
-
-		// Sleep and set the delay for next time
-		time.Sleep(delay)
 		delay = time.Duration(float64(delay) * factor)
 	}
 }

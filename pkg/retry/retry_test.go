@@ -47,10 +47,37 @@ func TestRetryDeadlineTimeout(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Millisecond)
 	defer cancel()
+	attempts := 0
 	err := r.DoCustomLog(ctx, func(i int) (retry bool, err error) {
+		attempts++
 		return true, fmt.Errorf("pop")
 	})
 	assert.Regexp(t, "FF00154", err)
+	assert.Equal(t, 1, attempts, "no further attempt once the deadline passes")
+}
+
+func TestRetryCanceledDuringWait(t *testing.T) {
+	r := Retry{
+		MaximumDelay: 1 * time.Hour,
+		InitialDelay: 1 * time.Hour,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	attempts := 0
+	result := make(chan error)
+	go func() {
+		result <- r.Do(ctx, "unit test", func(i int) (retry bool, err error) {
+			attempts++
+			cancel() // canceled once the first attempt has failed, before the wait
+			return true, fmt.Errorf("pop")
+		})
+	}()
+	select {
+	case err := <-result:
+		assert.Regexp(t, "FF00154", err)
+	case <-time.After(5 * time.Second):
+		assert.FailNow(t, "the wait between attempts did not end on cancel")
+	}
+	assert.Equal(t, 1, attempts)
 }
 
 func TestRetryContextCanceled(t *testing.T) {
